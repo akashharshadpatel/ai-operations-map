@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI Operations Map</title>
+<style>
+:root{--bg:#03060f;--ink:#eaf2ff;--mute:#9fb0cc;--acc:#3df2ff;--line:rgba(160,190,255,.22);--ch:60px}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:6px 24px;padding:calc(8px + env(safe-area-inset-top)) max(4vw,env(safe-area-inset-right)) 10px max(4vw,env(safe-area-inset-left));background:linear-gradient(rgba(3,6,15,.94),rgba(3,6,15,.6) 70%,rgba(3,6,15,0));z-index:2}
+h1{margin:0;font:700 clamp(17px,1.45vw,21px)/1.1 system-ui,sans-serif;text-shadow:0 0 24px rgba(61,242,255,.25)}
+.sub{margin:2px 0 6px;font-size:12px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+button{font:inherit;color:inherit;cursor:pointer}
+#tour{background:var(--acc);color:#02121a;border:0;border-radius:999px;padding:4px 14px;min-height:30px;font-size:13px;font-weight:600}
+#back{border:1px solid var(--line);background:rgba(8,14,30,.75);border-radius:999px;padding:3px 12px;min-height:30px;font-size:12px}
+#back:disabled{opacity:.35;cursor:default}
+.dots{display:flex;gap:6px}.dots i{width:8px;height:8px;border-radius:50%;border:1px solid var(--acc)}.dots i.on{background:var(--acc)}
+#stg,.note{font-size:12px;color:var(--mute)}
+.stats{display:flex;gap:18px;text-align:right}.stat b{display:block;font:700 clamp(16px,1.3vw,19px)/1.05 system-ui}.stat span{font-size:11px;color:var(--mute)}
+.chips{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;overflow-x:auto;padding:12px max(4vw,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(4vw,env(safe-area-inset-left));background:linear-gradient(rgba(3,6,15,0),rgba(3,6,15,.75));z-index:2}
+.chip{flex:none;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:rgba(8,14,30,.75);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--c)}.chip[aria-pressed=false]{opacity:.45}
+#panel{position:fixed;right:max(24px,env(safe-area-inset-right));top:110px;width:340px;max-height:70vh;overflow:auto;background:rgba(7,12,28,.92);border:1px solid var(--line);border-radius:16px;padding:16px;z-index:3}
+#panel h2{margin:0 0 6px;font-size:18px}#panel .k{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+#panel p{margin:0}#pc .k{margin-top:12px}
+#panel ul{padding-left:18px;margin:8px 0 0}#close{position:absolute;top:8px;right:10px;background:none;border:0;font-size:20px}
+#hint{position:fixed;left:50%;bottom:calc(var(--ch) + 8px);transform:translateX(-50%);background:rgba(7,12,28,.78);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;line-height:1.3;white-space:nowrap;max-width:calc(100vw - 16px);text-align:center;z-index:2;pointer-events:none}
+@media(max-width:899px){.hud{flex-direction:column;align-items:flex-start}.stats{text-align:left}.stat b{display:inline;font-size:15px}.stat span{margin-left:4px}}
+@media(max-width:639px){h1{font-size:16px}.sub,.note{display:none}.hud{gap:4px;padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:8px;padding-left:max(3vw,env(safe-area-inset-left));padding-right:max(3vw,env(safe-area-inset-right))}.row{gap:6px 8px}#back{padding:3px 10px}.stats{gap:14px}#hint{font-size:12px;padding:5px 12px}#panel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:52%;border-radius:16px 16px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}
+</style></head><body>
+<canvas id="g" aria-label="Map of one owner, their businesses, their AI bots and everything the bots run"></canvas>
+<header class="hud" id="hud"><div>
+ <h1>Your AI operations, mapped</h1>
+ <p class="sub">One owner, six businesses and a full AI team working around the clock. Tap any glowing node to see what it does.</p>
+ <div class="row"><button id="tour">Take the tour</button>
+  <div class="row"><button id="back" disabled>&lsaquo; Back</button><span class="dots" id="dots"></span><span id="stg"></span></div>
+  <span class="note">A real operation, with every name changed</span></div>
+</div><div class="stats" id="stats"></div></header>
+<div id="hint"></div>
+<aside id="panel" hidden><button id="close" aria-label="Close">&times;</button><div class="k" id="pk"></div><h2 id="pn"></h2><p id="pl"></p><div id="pc"></div></aside>
+<nav class="chips" id="chips"></nav>
+<script>
+const DATA={
+ you:"That's you. Every bot reports here, and anything that spends money, signs or speaks for you waits for a yes.",
+ businesses:[ // [id, name, color, one-line summary]
+  ["hotel","Ridgeview Inn","#9b7bff","A brand-affiliated hotel: front office, revenue reports, guest issues and the building network."],
+  ["hall","Ridgeview Ballroom","#ff8c5a","The banquet hall beside the hotel: weddings, parties and corporate events."],
+  ["dispa","Willow Street Dispensary","#5fe07a","A licensed retail dispensary: menu, deals, promos, reviews and state compliance."],
+  ["dispb","Cedar Avenue Dispensary","#c6f04a","A second dispensary under its own company. Same team, but its books never mix with the first store's."],
+  ["coll","Starline Collectibles","#ffd84d","Trading cards and sports memorabilia, sold in the shop, on its website and on eBay."],
+  ["bots","Northstar AI Setup","#4aa8ff","The newest business: setting up AI teams like this one for other owners."],
+  ["vent","New ventures","#d9b38c","Ideas in the planning stage: a grow facility, a construction company, a payments startup and smaller side projects."],
+  ["life","Personal","#b8c7e0","Your own admin, inbox and fantasy football league."],
+ ],
+ bots:[ // [id, name, one-line summary, links (business or bot ids), isManager]
+  ["chief","Chief of Staff","Manages every other bot and routes work to each one, including outside bot teams. Takes every ask, keeps the owner board current and handles anything that spans businesses.",["hotelbot", "eventsbot", "dispbot", "collbot", "books", "compliance", "growth", "costcut", "builds", "recorder", "coach"],true],
+  ["hotelbot","Hotel Bot","Runs the hotel inbox, drafts guest and payment follow-ups for the manager, and tracks disputes and brand deadlines.",["hotel"],false],
+  ["eventsbot","Events Bot","Answers hall inquiries, plans each event, builds contracts for e-signature, tracks deposits and works on filling the calendar.",["hall"],false],
+  ["dispbot","Dispensary Bot","Runs both stores' deals, promos, reviews and socials: scans wholesaler deal lists, drafts promos, emails and review replies, writes the weekly store brief and matches deals to what regulars actually buy.",["dispa", "dispb"],false],
+  ["collbot","Collectibles Bot","Refreshes the collectibles board every morning, checks eBay offers and keeps eBay and website prices in step.",["coll"],false],
+  ["books","Bookkeeper","Keeps the books for every company, answers bookkeeping questions, runs month-end checks and prepares clean workpapers for the outside accountant.",["hotel", "hall", "dispa", "dispb", "coll"],false],
+  ["compliance","Compliance Keeper","Tracks state inventory-system deadlines and inspection items for both dispensaries.",["dispa", "dispb"],false],
+  ["growth","Growth & Funding","Audits and tunes every website for search and AI answers, checks store hours on every listing and hunts grants and funding.",["hotel", "dispa", "dispb", "coll", "vent"],false],
+  ["media","Media Bot","Makes all media for every business and bot, from graphics to AI videos for promos and social media.",["hotel", "hall", "dispa", "dispb", "coll", "bots", "vent", "life", "hotelbot", "eventsbot", "dispbot", "collbot", "books", "compliance", "growth", "costcut", "builds", "recorder", "coach"],true],
+  ["tinkerer","Systems Tinkerer","Builds new bots and checks every bot's health each week: routines, rules and waste.",["chief", "hotelbot", "eventsbot", "dispbot", "collbot", "books", "compliance", "growth", "costcut", "builds", "recorder", "coach"],true],
+  ["costcut","Cost Cutter","Sweeps both stores' inboxes for bills every weekday and scores every vendor: keep, downgrade or cancel.",["dispa", "dispb"],false],
+  ["builds","Client Builds Bot","Builds client pitches, intake forms, case studies and demo maps like this one.",["bots"],false],
+  ["recorder","Recorder Router","Reads your pocket recorder twice a day and passes each thing it caught to the right bot.",["chief"],false],
+  ["coach","Personal Bot","Handles your personal errands, notes and ideas, keeps your personal inbox clean, and runs your fantasy football lineups and waiver picks.",["life"],false],
+ ],
+ roles:[ // [name, one-line summary, bot ids that fill it]
+  ["Executive assistant","Sorts every inbox and drafts replies for your OK.",["chief", "hotelbot", "eventsbot", "dispbot", "costcut", "coach", "builds"]],
+  ["Operations manager","Routes work between bots and keeps everything moving.",["chief"]],
+  ["Partner liaison","Texts the partner and tracks their answers.",["chief", "hotelbot", "eventsbot", "dispbot", "collbot", "costcut", "growth"]],
+  ["Dashboard analyst","Keeps every dashboard current.",["chief", "hotelbot", "collbot", "tinkerer"]],
+  ["AI engineer","Builds and tunes new bots.",["tinkerer"]],
+  ["QA specialist","Checks every bot's health each week.",["tinkerer"]],
+  ["Graphic designer","Designs graphics, signs, menus and layouts for every business.",["media", "dispbot", "eventsbot", "hotelbot", "collbot"]],
+  ["Video producer","Makes AI videos for promos and social media.",["media"]],
+  ["Social media manager","Plans and posts social content.",["dispbot", "media"]],
+  ["Marketing copywriter","Writes promos and customer emails.",["dispbot", "media"]],
+  ["Review manager","Replies to customer reviews.",["dispbot"]],
+  ["Purchasing analyst","Scans wholesaler deals and supplier prices.",["dispbot", "costcut"]],
+  ["Accounts payable clerk","Tracks bills and due dates.",["costcut", "books", "hotelbot"]],
+  ["Bookkeeper","Keeps the books and month-end workpapers.",["books"]],
+  ["Compliance officer","Watches state deadlines and inspections.",["compliance"]],
+  ["SEO specialist","Audits websites and listings for search and AI answers.",["growth"]],
+  ["Grant writer","Finds grants and funding and drafts the applications.",["growth"]],
+  ["eCommerce manager","Runs eBay listings, offers and pricing.",["collbot"]],
+  ["Event coordinator","Plans events and sends contracts for e-signature.",["eventsbot"]],
+  ["Fantasy football manager","Sets lineups and waiver picks.",["coach"]],
+  ["Sales consultant","Builds client pitches and demos.",["builds"]],
+  ["Note taker","Turns recorder notes into tasks for each bot.",["recorder"]],
+  ["Prelim architect","Draws up preliminary architectural plans for new builds and ventures.",["growth", "chief"]],
+  ["Prelim engineer","Drafts preliminary engineering plans for new builds and ventures.",["growth", "chief"]],
+ ],
+ routines:[ // [id, name, schedule and job, links]
+  ["r0","Partner reply watch","Three times a day: reads the partner's text replies and routes each one to the bot that asked.",["chief", "theo"]],
+  ["r1","Morning and evening check-in","Twice a day: what moved and what needs you.",["chief"]],
+  ["r2","Owner board refresh","Twice a day: sweeps every bot's open items onto the owner board.",["chief", "oboard"]],
+  ["r3","Weekly usage tally","Every Thursday: how much AI time each bot used.",["chief", "usage"]],
+  ["r4","New connection watch","Every Monday: checks whether a tool the team uses got a new app connection.",["chief"]],
+  ["r5","Recorder roundup","Twice a day: routes what the pocket recorder caught to each bot.",["recorder", "pocket"]],
+  ["r6","Weekday bill sweep","Every weekday morning: reads both stores' inboxes and lists what's due.",["costcut"]],
+  ["r7","Monthly cost review","On the 1st: scores every vendor and checks rent against the lease.",["costcut"]],
+  ["r8","Weekly report card","Every Thursday: scores each bot's routines, rules and flow, with the top three fixes.",["tinkerer"]],
+  ["r9","Daily cost scan","Every morning: new bills and price changes in the store inboxes.",["costcut"]],
+  ["r10","Promo watch","Every morning: new wholesaler promos and their order deadlines.",["dispbot"]],
+  ["r11","Menu scan","Every morning: checks both stores' online menus for problems.",["dispbot"]],
+  ["r12","Monthly supplies check","Once a month: what store supplies cost.",["costcut"]],
+  ["r13","Weekly website fix list","Every Monday: search and AI-answer fixes for each website.",["growth"]],
+  ["r14","Weekly grant scan","Every Monday: posts only when a grant is new or closes within two weeks.",["growth"]],
+  ["r15","Store hours check","Twice a month: opening hours on every listing.",["growth"]],
+  ["r16","Morning board refresh","Every morning: refreshes the board and checks new eBay offers and price gaps.",["collbot", "cboard"]],
+  ["r17","Reprice audit","Regularly checks listing prices against the market.",["collbot"]],
+  ["r18","Early-access watch","Every afternoon: checks the business inbox for a sales tool's invite.",["builds"]],
+  ["r19","Game-day lineup check","Sunday morning: flags injured or inactive starters.",["coach"]],
+  ["r20","Late scratch recheck","Sunday before kickoff: rechecks late scratches.",["coach"]],
+  ["r21","Waiver ideas","Every Tuesday evening: two or three pickups worth a claim.",["coach"]],
+ ],
+ tasks:[ // [id, name, status line, links]
+  ["t0","Pick which tools to merge","A review found overlapping connections. Merging the top picks cuts usage without losing anything.",["chief"]],
+  ["t1","Finish a sign-in on the laptop","One new tool needs you at the keyboard for a minute.",["chief"]],
+  ["t2","Route the partner's text replies","Replies come back tagged by bot, and each one goes to the bot that asked.",["chief", "theo"]],
+  ["t3","Map every connected app","The connector web is live, with three merges suggested.",["chief", "cweb"]],
+  ["t4","Send two guest-payment follow-ups","Drafts to the manager are ready and wait on one tap.",["hotelbot", "nina"]],
+  ["t5","Approve a reply to a disputed card charge","The guest folio supports the stay, so this one is worth fighting.",["hotelbot"]],
+  ["t6","Guest refund requests","The manager is checking each one against its booking.",["hotelbot", "nina"]],
+  ["t7","Daily revenue report by email","The booking system now sends the numbers every morning.",["hotelbot", "rings"]],
+  ["t8","Pick the first idea to fill the hall","Five ideas are ranked, and faster replies to new inquiries is the pick.",["eventsbot"]],
+  ["t9","OK a text to the partner about a monthly hall P&L","The text is drafted and goes out on your word.",["eventsbot", "theo"]],
+  ["t10","Event contract out for signature","It goes to the client once the manager signs.",["eventsbot", "nina"]],
+  ["t11","Contract signing and filing","Contracts go out for e-signature, and signed copies are filed by event.",["eventsbot"]],
+  ["t12","Approve a win-back email","Goes to opted-in customers who haven't bought in a while, skipping anyone who unsubscribed.",["dispbot"]],
+  ["t13","Pick the December campaign","The social plan is ready once a campaign is chosen.",["dispbot"]],
+  ["t14","Holiday hours for both stores","The partner sets the hours, then they go on every listing.",["dispbot", "theo"]],
+  ["t15","Match wholesaler deals to what regulars buy","Two deals line up with products both stores' regulars already buy.",["dispbot"]],
+  ["t16","Decide what to ask the partner about relisted items","The text is ready apart from the question.",["collbot"]],
+  ["t17","Line up eBay and website prices","Items priced differently get set to the higher of the two.",["collbot"]],
+  ["t18","Fix a broken product page","Every page on the site loads again.",["collbot"]],
+  ["t19","Approve fixing misposted supplier bills","Some bills were marked paid from the wrong account. The fix waits on a permission tap.",["books"]],
+  ["t20","Monthly workpapers for the accountant","Summaries for every company, ready before the accountant asks.",["books"]],
+  ["t21","Hotel daily numbers start arriving","The first emailed report lands tomorrow morning.",["books"]],
+  ["t22","Track state inventory-system deadlines","Reminds early on every filing and inspection item.",["compliance"]],
+  ["t23","Inspection follow-up items","Waiting on the store team to finish the checklist.",["compliance"]],
+  ["t24","Approve this week's website fixes","Duplicate posts, missing phone numbers and an old address showing in search.",["growth"]],
+  ["t25","Decide on two small-business grants","One closes this month and the other is rolling.",["growth"]],
+  ["t26","Partner to confirm a funding deposit","Asked by text whether the funds landed.",["growth", "theo"]],
+  ["t27","Store hours check","Every listing checked, and holiday hours are the gap.",["growth"]],
+  ["t28","Press Send on a reply to a software vendor","The draft is ready on its card.",["chief"]],
+  ["t29","Trim every bot's memory","Leaner notes, so each bot answers faster and uses less.",["tinkerer"]],
+  ["t30","Pick which subscriptions to cut","The monthly review found savings across listing and ad services.",["costcut"]],
+  ["t31","Partner to fund the next round of bills","Texted with the totals due next week.",["costcut", "theo"]],
+  ["t32","Partner's call on a disputed charge","Pay it, or ask for the invoices first.",["costcut", "theo"]],
+  ["t33","Text the first client for a testimonial","The case study is written and only needs their OK.",["builds", "drcole"]],
+  ["t34","Spec for a client's operations map","Written so the client's own AI can rebuild a map like this for their practice.",["builds", "drcole"]],
+  ["t35","Rebuild this map from the real operation","Every name changed, every link real.",["builds"]],
+  ["t36","Set this week's lineup","Players on bye swapped out before kickoff.",["coach"]],
+ ],
+ workspaces:[ // [id, name, summary, links]
+  ["pnet","Hotel network reliability","Planning the hotel's Wi-Fi, access points and server.",["hotel"]],
+  ["pcost","Hotel cost cutting","Finding savings across the hotel's bills and contracts.",["hotel"]],
+  ["pbrand","Brand standards","Keeping the hotel in line with its brand's requirements.",["hotel"]],
+  ["photel","Hotel workspace","Reference files and long-form work for the hotel.",["hotel"]],
+  ["phall","More business for the hall","Ideas and plans to raise hall revenue.",["hall", "eventsbot"]],
+  ["pdbooks","Dispensary bookkeeping","Long-form bookkeeping for both stores.",["dispa", "dispb", "books"]],
+  ["pinspect","Inspection action plan","A plan to clean up the state inventory system after an inspection.",["dispa", "compliance"]],
+  ["pbuilding","Store building purchase","Working through buying the building one store sits in.",["dispa"]],
+  ["psign","Signage","Sign designs and orders.",["owner"]],
+  ["psetup","AI setup planning","Pricing, pitch deck and launch plan for the AI setup business.",["bots", "builds"]],
+  ["pgrow","Grow facility plan","A business plan for a cultivation and manufacturing site.",["vent"]],
+  ["pbuild","Construction venture","Planning a new construction company.",["vent"]],
+  ["ppay","Payments startup","A flat-fee payment processing idea.",["vent"]],
+  ["pside","Side hustles","Smaller money-making ideas.",["vent"]],
+  ["ptours","Rental virtual tours","Virtual tours for short-term rental listings.",["vent"]],
+  ["pjunk","Inbox junk sweep","A day-by-day cleanup of the personal inbox.",["life"]],
+  ["pfantasy","Fantasy football","League research and strategy.",["life", "coach"]],
+  ["plegal","Legal paperwork","Organizing paperwork for counsel. Details stay private.",["life"]],
+  ["padmin","Personal admin","Errands, gifts and household paperwork. Details stay private.",["life"]],
+ ],
+ people:[ // [id, name, role, links]
+  ["theo","Theo","Business partner. Makes the money calls, gets texts from every bot and has their own board.",["owner", "dispa", "dispb", "pboard"]],
+  ["nina","Nina","Hotel manager. Gets drafts from the Hotel Bot and signs hall contracts.",["hotel", "hotelbot", "eventsbot"]],
+  ["paula","Paula","Front office. Handles booking notices and event email.",["hotel", "hall"]],
+  ["ray","Ray","Maintenance for the hotel and the hall.",["hotel", "hall"]],
+  ["drcole","Dr. Cole","Northstar's first client, a medical practice with its own bot team.",["bots", "builds"]],
+ ],
+ apps:[ // [id, name, what it is for, links]
+  ["gmail","Gmail","Nine inboxes across the hotel, events, both stores, collectibles, the AI setup business and personal mail.",["chief", "hotelbot", "eventsbot", "dispbot", "costcut", "collbot", "builds", "books"]],
+  ["gcal","Google Calendar","Hall bookings and your schedule.",["eventsbot", "chief"]],
+  ["gdrive","Google Drive & Docs","Pitch decks, workpapers and shared files.",["builds", "books", "eventsbot"]],
+  ["slack","Slack","Team chat, where bots post updates for each business.",["chief", "dispbot", "costcut", "books"]],
+  ["texts","Text messaging","How bots text the partner, one bubble per item.",["chief", "dispbot", "costcut", "hotelbot", "eventsbot", "theo"]],
+  ["qbo","QuickBooks","The books for every company.",["books"]],
+  ["dutchie","Dutchie","Point of sale for both dispensaries. Its sales numbers feed both boards.",["dispbot", "chief"]],
+  ["ebay","eBay","Collectibles listings, offers and messages.",["collbot"]],
+  ["unifi","UniFi","The hotel network: devices, Wi-Fi and alerts.",["hotelbot", "tinkerer"]],
+  ["nas","QNAP NAS","The in-house server that runs five custom connections built for this team.",["tinkerer", "chief", "collbot"]],
+  ["pandadoc","PandaDoc","Hall contracts sent for e-signature.",["eventsbot"]],
+  ["pocket","Pocket recorder","A wearable recorder. Its notes feed the Recorder Router.",["recorder"]],
+  ["windsor","Windsor","Social media stats and review inboxes for the businesses.",["dispbot", "growth"]],
+  ["smetrics","Supermetrics","Search and website analytics for the growth audits.",["growth"]],
+  ["todoist","Todoist","Your personal to-do list.",["chief"]],
+  ["cloudflare","Cloudflare","Domains and DNS for the AI setup business's websites.",["builds"]],
+  ["onepass","1Password","Sign-ins the bots can use without ever seeing a password.",["hotelbot", "costcut", "chief"]],
+  ["chrome","Browser on 3 Macs","For sites with no app connection, bots work in a browser on your computers.",["chief", "coach"]],
+ ],
+ dashboards:[ // [id, name, summary, links]
+  ["oboard","Owner board","Everything that needs you, waits on the partner, is on hold or is moving, color-coded by urgency.",["owner", "chief"]],
+  ["pboard","Partner board","Every text sent to the partner, with a reply box and today's store sales.",["chief"]],
+  ["rings","Hotel rings","Occupancy and revenue rings from the hotel's daily reports.",["hotelbot", "hotel"]],
+  ["hevents","Hotel & events board","Hotel and hall status on one page.",["hotelbot", "eventsbot"]],
+  ["cboard","Collectibles board","Listings, offers and price gaps, refreshed every morning.",["collbot"]],
+  ["cweb","Connector web","Every connected app and which bots use it.",["chief", "tinkerer"]],
+  ["usage","Usage tracker","How much AI time each bot uses, so routines pause before a limit.",["chief", "tinkerer"]],
+ ],
+};
+</script>
+<script>
+const KIND={you:{c:'#f2f8ff',r:22.5,label:'You'},biz:{r:18,label:'Business'},bot:{c:'#4aa8ff',r:12,label:'Bot'},mgr:{c:'#9ff3ff',r:12,label:'Bot'},role:{c:'#ffd59e',r:8,label:'Role'},
+ routine:{c:'#a6ffea',r:8.1,label:'Routine'},task:{c:'#ffb3c6',r:5.7,label:'Task'},proj:{c:'#ffe9b0',r:4.4,label:'Workspace'},team:{c:'#ffcf9e',r:4.4,label:'Person'},app:{c:'#8c9eff',r:4.4,label:'Connected app'},dash:{c:'#c8d6f0',r:4.4,label:'Dashboard'}};
+const STAGES=['Businesses','Bots','Roles','Everything, in 3D'],HINTS=['Tap anywhere to bring in the bots','Tap again to see every role and which bots fill it','Tap a bot or a role to trace it, or empty space for 3D','Tap to start over'];
+const REDUCE=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const nodes=[],byId={},links=[];
+function add(id,name,kind,line,to,col,extra){const o={id,name,kind,line,to:to||[],col:col||KIND[kind].c,...extra};nodes.push(o);byId[id]=o;return o}
+add('you','You','you',DATA.you,[]);byId.owner=byId.you; /* the data refers to the owner as "owner" */
+DATA.businesses.forEach(([id,n,c,l])=>add(id,n,'biz',l,['you'],c));
+DATA.bots.forEach(([id,n,l,to,m])=>add(id,n,m?'mgr':'bot',l,to,id==='media'?'#ff5ef0':null,{mgr:m}));
+DATA.roles.forEach(([n,l,to],i)=>add('role'+i,n,'role',l,to));
+[['routines','routine'],['tasks','task'],['workspaces','proj'],['people','team'],['apps','app'],['dashboards','dash']].forEach(([k,kind])=>DATA[k].forEach(([id,n,l,to])=>add(id,n,kind,l,to)));
+for(const o of nodes)for(const t of o.to)if(byId[t])links.push([o,byId[t]]);
+/* per-link pulse timing: 2.5-4 s trips, random gaps and start offsets so links are not in sync; a rest after each trip avoids wraparound jumps */
+let pseed=13;const prnd=()=>(pseed=pseed*16807%2147483647)/2147483647;
+for(const L of links){L.dur=2500+prnd()*1500;L.gap=800+prnd()*4200;L.off=prnd()*(L.dur+L.gap)}
+/* 3D positions: You at center, businesses on a ring, bots on a wider ring near their businesses, managers above, everything else near its first link */
+const V=(x,y,z)=>({x,y,z});const biz=nodes.filter(o=>o.kind==='biz'),bots=nodes.filter(o=>o.kind==='bot'||o.kind==='mgr');
+byId.you.p=V(0,0,0);biz.forEach((o,i)=>{const a=i/biz.length*Math.PI*2;o.p=V(Math.cos(a)*340,(i%2?-1:1)*60,Math.sin(a)*340)});
+let mi=0;
+bots.forEach((o,i)=>{if(o.mgr){const a=mi++/3*Math.PI*2;o.p=V(Math.cos(a)*140,-300,Math.sin(a)*140);return}
+ const bs=o.to.map(t=>byId[t]).filter(b=>b&&b.kind==='biz');let x=0,z=0;bs.forEach(b=>{x+=b.p.x;z+=b.p.z});const a=Math.atan2(z,x)+(rnd()-.5)*.5;o.p=V(Math.cos(a)*600,(rnd()-.5)*220,Math.sin(a)*600)});
+nodes.forEach(o=>{if(o.p)return;const anchor=o.to.map(t=>byId[t]).find(b=>b&&b.p)||byId.you,r=120+rnd()*120,a=rnd()*Math.PI*2,b=(rnd()-.5)*Math.PI;
+ o.p=V(anchor.p.x+Math.cos(a)*Math.cos(b)*r,anchor.p.y+Math.sin(b)*r,anchor.p.z+Math.sin(a)*Math.cos(b)*r)});
+/* which nodes show at each stage */
+let stage=0;const tree=()=>stage===1||stage===2;
+const on={};Object.keys(KIND).forEach(k=>on[k]=true);
+function inStage(o,st){st=st==null?stage:st;if(!on[o.kind])return false;if(st===0)return o.kind==='you'||o.kind==='biz';if(st===1)return o.kind==='biz'||o.kind==='bot'||o.kind==='mgr';if(st===2)return o.kind==='bot'||o.kind==='mgr'||o.kind==='role';return o.kind!=='role'}function showing(o){return inStage(o)||(trans<0.999&&o.wasVis)}function nodeA(o){return inStage(o)?(o.wasVis||trans>=1?1:trans):(o.wasVis?1-trans:0)}
+/* canvas, sizes and fonts */
+const cv=document.getElementById('g'),cx2=cv.getContext('2d'),hud=document.getElementById('hud'),chips=document.getElementById('chips'),hintEl=document.getElementById('hint');
+let W,H,dpr,hudB,chipH,hintH=30,hintR=[0,0,0,0],ry=.7,rx=-.58,zoom=1,zoomT=1,cy=0,cyT=0,mm=0,trans=1,prevStage=0,sel=null,hov=null,fitOff=0,uz=1,panX=0,panY=0,stars=null;const DZ=2400;
+let LB=[],dropped=0; /* label boxes drawn in the last frame, and labels that found no free spot */
+const K3=()=>W<640&&(stage===0||stage===3)?1.5:1;
+const fsOf=o=>(o.kind==='you'||o.kind==='biz'?15:13)*K3();
+const fontOf=fs=>`600 ${fs}px Inter,system-ui,sans-serif`;
+const wcache=new Map();function mw(t,fs){const k=fs+t;let v=wcache.get(k);if(v==null){cx2.font=fontOf(fs);v=cx2.measureText(t).width;wcache.set(k,v)}return v}
+function wrap(t,fs,maxW){const ws=t.split(' '),lines=[];let cur='';for(const w of ws){const n=cur?cur+' '+w:w;if(cur&&mw(n,fs)>maxW){lines.push(cur);cur=w}else cur=n}lines.push(cur);return lines}
+const hit=(a,b,p)=>a[0]-p<b[2]&&a[2]+p>b[0]&&a[1]-p<b[3]&&a[3]+p>b[1];
+const boxCircle=(b,x,y,r)=>{const dx=Math.max(b[0]-x,0,x-b[2]),dy=Math.max(b[1]-y,0,y-b[3]);return dx*dx+dy*dy<r*r};
+/* 2D layouts for the tree stages, with labels planned once per layout so none can overlap */
+function layoutTree(){const m=hintH+10,zt=hudB+m,zb=H-chipH-m,zh=zb-zt,phone=W<640,pw=phone?W-36:Math.min(W*.9,1200),x0=(W-pw)/2;
+ const roles=nodes.filter(o=>o.kind==='role'),B=biz,M=bots.filter(o=>o.mgr),R=bots.filter(o=>!o.mgr);
+ if(stage===1){const xs=(a,i)=>x0+pw*(i+.5)/a.length,th=17;
+  const build=(rot,G,y0)=>{const boxes=[];let ok=true,mn=1e9,mx=-1e9;const all=[...B.map((o,i)=>[o,xs(B,i),y0,-1,15]),...M.map((o,i)=>[o,xs(M,i),y0+G*.5,1,13]),...R.map((o,i)=>[o,xs(R,i),y0+G,1,13])];
+   all.forEach(([o,x,y])=>{o.tx=x;o.ty=y;const r=KIND[o.kind].r;boxes.push([x-r,y-r,x+r,y+r]);mn=Math.min(mn,y-r);mx=Math.max(mx,y+r)});
+   for(const [o,x,y,side,fs] of all){const w=mw(o.name,fs),r=KIND[o.kind].r;let cand=[];
+    if(o.mgr){cand=[[x-w/2,y+r+6,w,fs,0],[x-w/2,y-r-6-fs,w,fs,0],[x+r+6,y-fs/2,w,fs,0],[x-r-6-w,y-fs/2,w,fs,0]]}
+    else if(rot){cand=[side<0?[x-fs/2,y-r-6-w,fs,w,-1]:[x-fs/2,y+r+6,fs,w,1]]}
+    else for(let t=0;t<2;t++)cand.push(side<0?[x-w/2,y-r-6-fs-t*th,w,fs,0,t]:[x-w/2,y+r+6+t*th,w,fs,0,t]);
+    let pick=null;for(const c of cand){let bx=c[0];bx=Math.max(6,Math.min(W-6-c[2],bx));const b=[bx,c[1],bx+c[2],c[1]+c[3]];if(!boxes.some(q=>hit(b,q,2))){pick={b,c,bx};break}}
+    if(!pick){ok=false;const c=cand[0];pick={b:[c[0],c[1],c[0]+c[2],c[1]+c[3]],c,bx:c[0]}}
+    boxes.push(pick.b);mn=Math.min(mn,pick.b[1]);mx=Math.max(mx,pick.b[3]);
+    o.lab={x:pick.bx-x,y:pick.c[1]-y,w:pick.c[2],h:pick.c[3],rot:pick.c[4],fs,lead:pick.c[5]>0}}
+   return{ok,mn,mx}};
+  let rot=false,r1=build(false,300,0);if(!r1.ok){rot=true;r1=build(true,300,0)}
+  const above=-r1.mn,below=r1.mx-300,G=Math.max(100,Math.min(zh-above-below,440)),y0=zt+(zh-(above+below+G))/2+above;
+  build(rot,G,y0)}
+ if(stage===2){const fs=13,lh=fs+3,rR=KIND.role.r,rB=12,gap=8,minG=W<640?28:56,maxG=W<640?28:100;
+  const longest=(s)=>Math.max(0,...s.split(' ').map(w=>mw(w,fs)));
+  const minWord=Math.max(...[...roles,...bots].map(o=>longest(o.name)));
+  const twoLine=(s)=>{let lo=longest(s),hi=mw(s,fs),best=hi;for(let i=0;i<14;i++){const mid=(lo+hi)/2;if(wrap(s,fs,mid).length<=2){best=mid;hi=mid}else lo=mid}return Math.ceil(best)};
+  const min2L=Math.max(...roles.map(o=>twoLine(o.name))),min2B=Math.max(...bots.map(o=>twoLine(o.name)));
+  const measure=(cap,arr)=>{let m=0,mh=fs,lines={};for(const o of arr){const ln=wrap(o.name,fs,Math.max(minWord,cap));lines[o.id]=ln;m=Math.max(m,...ln.map(s=>mw(s,fs)));mh=Math.max(mh,ln.length*lh-3)}return{m,mh,lines}};
+  let maxL=400,maxB=220,maxR=400,G=maxG;
+  let mL=measure(maxL,roles),mB=measure(maxB,bots),mR=mL;
+  const minW=(l,b,r)=>8+l+gap+rR+minG+rB+gap+b+minG+rR+gap+r+8;
+  while(minW(mL.m,mB.m,mR.m)>W&&(maxL>min2L||maxB>min2B||maxR>min2L)){
+    maxL=Math.max(min2L,maxL-8);maxB=Math.max(min2B,maxB-6);maxR=Math.max(min2L,maxR-8);
+    mL=measure(maxL,roles);mB=measure(maxB,bots);mR=measure(maxR,roles)}
+  /* assign sides first so we measure true column widths */
+  const nB=bots.length,roleH=Math.max(mL.mh,mR.mh),botH=mB.mh,spR=Math.max(22,roleH+4),spB=Math.max(22,botH+4);
+  const need=Math.max((nB-1)*spB,(12-1)*spR)+28;
+  let zt2=zt,zb2=zb,zh2=zh;if(zh<need){zb2=H-chipH;zt2=hudB;zh2=zb2-zt2}
+  const even=(n,minS,cap)=>{const sp=Math.max(minS,Math.min(cap,(zh2-28)/Math.max(1,n-1))),span=sp*(n-1);return{sp,start:(zt2+zb2)/2-span/2}};
+  const bY=even(nB,spB,44);bots.forEach((o,i)=>{o.ty=nB===1?(zt2+zb2)/2:bY.start+bY.sp*i});
+  roles.forEach(o=>{const ks=o.to.map(t=>byId[t]).filter(b=>b&&(b.kind==='bot'||b.kind==='mgr'));o._bary=ks.length?ks.reduce((s,b)=>s+b.ty,0)/ks.length:(zt2+zb2)/2});
+  const sorted=[...roles].sort((a,b)=>a._bary-b._bary||a.name.localeCompare(b.name)),left=[],right=[];
+  sorted.forEach((o,i)=>(i%2?right:left).push(o));
+  mL=measure(maxL,left);mR=measure(maxR,right);
+  const rY=even(Math.max(left.length,right.length,1),Math.max(22,Math.max(mL.mh,mR.mh)+4),40);
+  left.forEach((o,i)=>{o.ty=rY.start+rY.sp*i});right.forEach((o,i)=>{o.ty=rY.start+rY.sp*i});
+  const yTop=rY.start,yBot=rY.start+rY.sp*(Math.max(left.length,right.length,1)-1);bots.forEach((o,i)=>{o.ty=nB===1?(yTop+yBot)/2:yTop+(yBot-yTop)*i/Math.max(1,nB-1)});
+  /* horizontal: bots at the page center when the group fits; otherwise slide or tighten the gutters so labels stay on-screen */
+  const pad=8,wL=Math.ceil(mL.m),wB=Math.ceil(mB.m),wR=Math.ceil(mR.m),fixed=wL+gap+rR+rB+rB+gap+wB+rR+gap+wR;
+  G=Math.min(maxG,Math.max(10,(W-2*pad-fixed)/2));
+  const leftPart=wL+gap+rR+G+rB,rightPart=rB+gap+wB+G+rR+gap+wR;
+  const xBot=Math.max(pad+leftPart,Math.min(W-pad-rightPart,W/2));
+  const xLeft=xBot-rB-G-rR,xRight=xBot+rB+gap+wB+G+rR;
+  const setLab=(o,side,x,bundle)=>{const lines=bundle.lines[o.id],lw=Math.max(...lines.map(s=>mw(s,fs))),h=lines.length*lh-3,isBot=side==='bot';
+    o.tx=x;o.lab={x:isBot?rB+gap:side==='left'?-(rR+gap+lw):rR+gap,y:-h/2,w:lw,h,rot:0,fs,lines,align:side==='left'?'right':'left',pill:isBot,lh}};
+  left.forEach(o=>setLab(o,'left',xLeft,mL));right.forEach(o=>setLab(o,'right',xRight,mR));bots.forEach(o=>setLab(o,'bot',xBot,mB));
+  hintEl.style.visibility=[...bots,...roles].some(o=>hit([o.tx+Math.min(0,o.lab.x)-8,o.ty-o.lab.h/2-4,o.tx+Math.max(o.lab.x+o.lab.w,8),o.ty+o.lab.h/2+4],hintR,2))?'hidden':'visible'}}
+function rot(p){const cY=Math.cos(ry),sY=Math.sin(ry),cX=Math.cos(rx),sX=Math.sin(rx),x1=p.x*cY-p.z*sY,z1=p.x*sY+p.z*cY;return{x:x1,y:p.y*cX-z1*sX,z:p.y*sX+z1*cX}}
+/* auto-fit: measure the visible nodes over a full rotation, then pick the largest zoom whose width and height fit between header and chips */
+function autoFit(){if(tree())return;const vis=nodes.filter(inStage);if(!vis.length)return;const keep=ry,k=K3(),m=hintH+10,la=15*k+8,
+ aw=W<640?W*.84:Math.min(W-200,W*.86),ah=(H-chipH-hudB)-2*m-2*la;
+ const pts=[];for(let a=0;a<36;a++){ry=a/36*Math.PI*2;for(const o of vis){const q=rot(o.p);pts.push([q.x,q.y,q.z,KIND[o.kind].r])}}ry=keep;
+ const ext=z=>{let xm=0,y0=1e9,y1=-1e9;for(const [x,y,zz,r] of pts){const ps=DZ/Math.max(DZ*.55,DZ+zz),rr=r*Math.min(1.6,Math.sqrt(z))*ps*k;xm=Math.max(xm,Math.abs(x*ps*z)+rr);y0=Math.min(y0,y*ps*z-rr);y1=Math.max(y1,y*ps*z+rr)}return[xm,y0,y1]};
+ let lo=.02,hi=12;for(let i=0;i<28;i++){const z=Math.sqrt(lo*hi),[xm,y0,y1]=ext(z);if(2*xm<=aw&&y1-y0<=ah)lo=z;else hi=z}
+ zoomT=lo;const [,y0,y1]=ext(lo);fitOff=-(y0+y1)/2}
+const refit=()=>{autoFit();cyT=(hudB+H-chipH)/2+fitOff};
+function makeStars(){const c=document.createElement('canvas');c.width=W*dpr;c.height=H*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);let s=12345;const r=()=>(s=s*16807%2147483647)/2147483647;
+ for(let i=0,n=Math.round(W*H/5200);i<n;i++){g.globalAlpha=.15+r()*.6;g.fillStyle='#fff';g.beginPath();g.arc(r()*W,r()*H,(.4+r()*1.1)/2,0,7);g.fill()}return c}
+function measureHint(){const r=hintEl.getBoundingClientRect();hintH=r.height;hintR=[r.left,r.top,r.right,r.bottom]}
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx2.setTransform(dpr,0,0,dpr,0,0);
+ hudB=hud.getBoundingClientRect().bottom;chipH=chips.getBoundingClientRect().height;document.documentElement.style.setProperty('--ch',chipH+'px');measureHint();
+ rx=W<640?-1.1:-.58;stars=makeStars();refit();cy=cyT;layoutTree()}
+addEventListener('resize',size);
+function destOf(o){const q=rot(o.p),ps=DZ/Math.max(DZ*.55,DZ+q.z),s=zoom*ps;let x=W/2+q.x*s,y=cy+q.y*s,rr=KIND[o.kind].r*(mm>.5?1:Math.min(1.6,Math.sqrt(zoom))*ps*K3());
+ if(mm>.001&&o.tx!=null){x+=(o.tx+panX-x)*mm;y+=(o.ty+panY-y)*mm}return{x,y,z:q.z,rr}}
+function project(o){if(!inStage(o)&&o.wasVis){o.sx=o.fromX;o.sy=o.fromY;o.z=o.z||0;o.rr=(o.fromR||KIND[o.kind].r)*Math.max(0,1-trans);return}
+ const d=destOf(o);let x=d.x,y=d.y,rr=d.rr;if(trans<0.999&&o.fromX!=null){x=o.fromX+(d.x-o.fromX)*trans;y=o.fromY+(d.y-o.fromY)*trans;if(o.fromR!=null)rr=o.fromR+(d.rr-o.fromR)*trans}
+ o.sx=x;o.sy=y;o.z=d.z;o.rr=rr}
+/* labels in the 3D stages: try below, above, the sides, then a second ring; skip a label rather than overlap anything */
+const PRI={you:0,biz:1,mgr:2,bot:2,role:3};
+function labels3D(vis,lit,boxes){const k=K3(),zt=hudB+2,zb=H-chipH-2,obst=vis.map(o=>[o.sx,o.sy,o.rr+1.5]);
+ const todo=vis.filter(o=>['you','biz','bot','mgr','role'].includes(o.kind)||o===sel||o===hov||(lit&&lit.has(o))).sort((a,b)=>(a===sel?-1:b===sel?1:0)||((PRI[a.kind]??4)-(PRI[b.kind]??4))||(a.z-b.z));
+ const out=[],scales=k>1?[[1,.36,2],[.8,.36,2],[.8,.24,3],[.67,.24,4],[.6,.2,9]]:[[1,.36,9],[.92,.36,9]];
+ for(const o of todo){let done=false;
+  for(const [sc,mwf,mr] of scales){const fs=fsOf(o)*sc,maxW=W<640?W*mwf:1e9,lines=wrap(o.name,fs,maxW),lh=fs+3,lw=Math.max(...lines.map(l=>mw(l,fs))),h=lines.length*lh-3,d=o.rr+5,x=o.sx,y=o.sy;
+  const C=[[x-lw/2,y+d,0],[x-lw/2,y-d-h,0],[x+d,y-h/2,0],[x-d-lw,y-h/2,0],[x+d*.6,y+d*.6,0],[x+d*.6,y-d*.6-h,0],[x-d*.6-lw,y+d*.6,0],[x-d*.6-lw,y-d*.6-h,0]];
+  for(let ring=1;ring<=mr;ring++){const R=d+ring*(h+5);for(const th of [90,-90,0,180,45,-45,135,-135,67,-67,113,-113,22,-22,158,-158]){const c=Math.cos(th*Math.PI/180),s=Math.sin(th*Math.PI/180);C.push([x+c*(R+lw/2)-lw/2,y+s*(R+h/2)-h/2,1])}}
+  const order=C.map((_,i)=>i);if(o.ci!=null&&sc===1&&mwf===.36){order.splice(order.indexOf(o.ci),1);order.unshift(o.ci)}
+  for(const i of order){const [bx,by,ld]=C[i],b=[bx,by,bx+lw,by+h];if(bx<4||b[2]>W-4||by<zt||b[3]>zb)continue;if(hit(b,hintR,3))continue;if(boxes.some(q=>hit(b,q,2)))continue;if(obst.some(c=>boxCircle(b,c[0],c[1],c[2])))continue;
+   boxes.push(b);o.ci=sc===1&&mwf===.36?i:null;done=true;out.push({o,b,lines,fs,lh,lw,ld});break}
+  if(done)break}
+  if(!done){for(const sc of [.8,.67,.6]){const fs=fsOf(o)*sc,lines=wrap(o.name,fs,W<640?W*.24:1e9),lh=fs+3,lw=Math.max(...lines.map(l=>mw(l,fs))),h=lines.length*lh-3,G=[];
+   for(let gx=4;gx+lw<=W-4;gx+=9)for(let gy=zt;gy+h<=zb;gy+=9){const ddx=Math.max(gx-o.sx,0,o.sx-(gx+lw)),ddy=Math.max(gy-o.sy,0,o.sy-(gy+h));G.push([gx,gy,ddx*ddx+ddy*ddy])}
+   G.sort((a,b)=>a[2]-b[2]);
+   for(const [bx,by] of G){const b=[bx,by,bx+lw,by+h];if(hit(b,hintR,3))continue;if(boxes.some(q=>hit(b,q,2)))continue;if(obst.some(c=>boxCircle(b,c[0],c[1],c[2])))continue;boxes.push(b);o.ci=null;done=true;out.push({o,b,lines,fs,lh,lw,ld:1});break}
+   if(done)break}}
+  if(!done){o.ci=null;dropped++;(window.__dn=window.__dn||new Set()).add(o.name)}}
+ return out}
+/* draw loop */
+let last=0,idleUntil=0;
+function frame(t){const dt=Math.min(50,t-last);last=t;if(t>idleUntil&&!tree()&&!REDUCE)ry+=dt*.00008;zoom+=(zoomT*uz-zoom)*.08;cy+=(cyT-cy)*.08;if(t>idleUntil&&!down){panX*=.9;panY*=.9}
+ cx2.clearRect(0,0,W,H);if(stars)cx2.drawImage(stars,0,0,W,H);const vis=nodes.filter(showing);vis.forEach(project);vis.sort((a,b)=>b.z-a.z);
+ const lit=sel?new Set([sel,...links.filter(l=>l.includes(sel)).flat()]):null;
+ const linkOn=(st,a,b)=>inStage(a,st)&&inStage(b,st)&&!(st===2&&a.kind!=='role'&&b.kind!=='role');
+ for(const Lnk of links){const a=Lnk[0],b=Lnk[1];const onN=linkOn(stage,a,b),onP=trans<1&&linkOn(prevStage,a,b);if(!onN&&!onP)continue;const la=onN&&onP?1:onN?trans:1-trans;const hot=sel&&(a===sel||b===sel);cx2.strokeStyle=hot?a.col:'rgba(160,190,255,'+(sel?.05:(a.mgr||b.mgr)&&(stage===1||prevStage===1)?.06:.16)+')';cx2.lineWidth=hot?1.6:1;cx2.globalAlpha=la;
+  let x0=a.sx,y0=a.sy,x1=b.sx,y1=b.sy;if(onN&&stage===2&&(a.kind==='role'||b.kind==='role')&&trans>0.15){const role=a.kind==='role'?a:b,bot=role===a?b:a,left=role.sx<bot.sx,rx=role.sx+(left?role.rr+1:-role.rr-1),bx=bot.sx+(left?-bot.rr-1:bot.rr+1);if(a===role){x0=rx;x1=bx}else{x0=bx;x1=rx}}
+  cx2.beginPath();cx2.moveTo(x0,y0);cx2.lineTo(x1,y1);cx2.stroke();
+  if(!REDUCE&&(hot||!sel&&stage!==3)){const per=Lnk.dur+Lnk.gap,u=(t+Lnk.off)%per;if(u<Lnk.dur){const x=u/Lnk.dur,k=x*x*(3-2*x),fade=x<.07?x/.07:x>.9?(1-x)/.1:1;cx2.globalAlpha=la*fade;cx2.fillStyle=a.col;cx2.beginPath();cx2.arc(x0+(x1-x0)*k,y0+(y1-y0)*k,1.8,0,7);cx2.fill()}}cx2.globalAlpha=1}
+ for(const o of vis){const dim=lit&&!lit.has(o);cx2.globalAlpha=(dim?.25:1)*nodeA(o);const g=cx2.createRadialGradient(o.sx,o.sy,0,o.sx,o.sy,o.rr*2.4);g.addColorStop(0,o.col);g.addColorStop(.35,o.col+'aa');g.addColorStop(1,o.col+'00');
+  cx2.fillStyle=g;cx2.beginPath();cx2.arc(o.sx,o.sy,o.rr*2.4,0,7);cx2.fill();cx2.fillStyle='#fff';cx2.beginPath();cx2.arc(o.sx,o.sy,o.rr*.45,0,7);cx2.fill();cx2.globalAlpha=1}
+ LB=[];cx2.textBaseline='top';cx2.textAlign='left';
+ const drawLab=(o,L,al)=>{if(!L||al<=.02)return;const dim=lit&&!lit.has(o);cx2.globalAlpha=al*(dim?.3:1);cx2.font=fontOf(L.fs);cx2.fillStyle='#eaf2ff';const bx=o.sx+L.x,by=o.sy+L.y;
+   if(L.lead){cx2.strokeStyle='rgba(160,190,255,.35)';cx2.lineWidth=1;cx2.beginPath();cx2.moveTo(o.sx,o.sy+(L.y>0?o.rr:-o.rr));cx2.lineTo(o.sx,L.y>0?by:by+L.h);cx2.stroke()}
+   if(L.rot){cx2.save();cx2.translate(bx+L.w/2,by+L.h/2);cx2.rotate(L.rot*Math.PI/2);cx2.textAlign='center';cx2.textBaseline='middle';cx2.fillText(o.name,0,0);cx2.restore();cx2.textAlign='left';cx2.textBaseline='top'}
+   else if(L.lines){if(L.pill){cx2.fillStyle='rgba(3,6,15,.82)';cx2.beginPath();cx2.roundRect(bx-4,by-2,L.w+8,L.h+4,6);cx2.fill();cx2.fillStyle='#eaf2ff'}const lhh=L.lh||L.fs+3;L.lines.forEach((s,i)=>{let tx=bx;if(L.align==='right')tx=bx+L.w-mw(s,L.fs);else if(L.align==='center')tx=bx+(L.w-mw(s,L.fs))/2;cx2.fillText(s,tx,by+i*lhh)})}
+   else cx2.fillText(o.name,bx,by);
+   LB.push({name:o.name,kind:o.kind,x0:bx,y0:by,x1:bx+L.w,y1:by+L.h});cx2.globalAlpha=1};
+ const treeish=tree()||(trans<1&&(prevStage===1||prevStage===2));
+ if(treeish){for(const o of vis){const a=nodeA(o);if(o.fromLab&&o.wasVis&&trans<0.55)drawLab(o,o.fromLab,a*(1-trans/0.55));if(o.lab&&inStage(o)&&trans>0.35)drawLab(o,o.lab,a*Math.min(1,(trans-0.35)/0.45))}}
+ if(!tree()){
+const boxes=[];dropped=0;for(const l of labels3D(vis,lit,boxes)){const{o,b,lines,fs,lh,lw,ld}=l;if(ld){const cxm=Math.max(b[0],Math.min(o.sx,b[2])),cym=Math.max(b[1],Math.min(o.sy,b[3]));cx2.globalAlpha=(lit&&!lit.has(o)?.25:.75)*nodeA(o);cx2.strokeStyle=o.col;cx2.lineWidth=1;cx2.beginPath();cx2.moveTo(o.sx,o.sy);cx2.lineTo(cxm,cym);cx2.stroke()}cx2.globalAlpha=nodeA(o)*(lit&&!lit.has(o)?.3:1);cx2.font=fontOf(fs);cx2.fillStyle='#eaf2ff';
+   lines.forEach((s,i)=>cx2.fillText(s,b[0]+(lw-mw(s,fs))/2,b[1]+i*lh));LB.push({name:o.name,kind:o.kind,x0:b[0],y0:b[1],x1:b[2],y1:b[3],id:o.id})}cx2.globalAlpha=1}
+ if(trans<1){trans+=(1-trans)*.08;if(trans>.999)trans=1}requestAnimationFrame(frame)}
+/* interaction: tap a node to open it, tap empty space to go to the next stage; drag rotates (3D) or scrolls (2D); wheel or pinch zooms */
+function pick(x,y){let best=null,bd=1e9;for(const o of nodes.filter(inStage)){const d=Math.hypot(o.sx-x,o.sy-y);if(d<Math.max(14,o.rr*1.6)&&d<bd){bd=d;best=o}}return best}
+let down=null,tapOK=false,pinch=null;const ptrs=new Map(),pd=()=>{const a=[...ptrs.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1};
+cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});idleUntil=performance.now()+3500;
+ if(ptrs.size===1){down={x:e.clientX,y:e.clientY,ry,rx,px:panX,py:panY};tapOK=true}else{tapOK=false;pinch={d:pd(),uz}}});
+cv.addEventListener('pointermove',e=>{if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(ptrs.size>=2&&pinch){if(!tree())uz=Math.max(.5,Math.min(3,pinch.uz*pd()/pinch.d));idleUntil=performance.now()+3500;return}
+ if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>6)tapOK=false;if(!tapOK){idleUntil=performance.now()+3500;if(!tree()){ry=down.ry+dx*.006;rx=Math.max(-1.25,Math.min(1.25,down.rx-dy*.006))}else{panX=Math.max(-120,Math.min(120,down.px+dx));panY=Math.max(-120,Math.min(120,down.py+dy))}}}
+ else{hov=pick(e.clientX,e.clientY);cv.style.cursor=hov?'pointer':'grab'}});
+cv.addEventListener('wheel',e=>{e.preventDefault();if(tree())return;uz=Math.max(.5,Math.min(3,uz*Math.exp(-e.deltaY*.0012)));idleUntil=performance.now()+3500},{passive:false});
+cv.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);down=null;pinch=null});
+cv.addEventListener('pointerup',e=>{ptrs.delete(e.pointerId);if(ptrs.size)return;const wasTap=tapOK&&down;down=null;pinch=null;if(!wasTap)return;const wasTour=!!tourT;stopTour();const o=pick(e.clientX,e.clientY);if(o)select(o);else if(sel)select(null);else if(!wasTour)setStage(stage+1)});
+const panel=document.getElementById('panel');
+function select(o){sel=o;if(!o){panel.hidden=true;refit();return}const kin=[...new Set(links.filter(l=>l.includes(o)).map(l=>l[0]===o?l[1]:l[0]))];
+ document.getElementById('pk').textContent=KIND[o.kind].label;document.getElementById('pn').textContent=o.name;document.getElementById('pl').textContent=o.line;
+ const pc=document.getElementById('pc');pc.innerHTML='';if(kin.length){const h=document.createElement('div');h.className='k';h.textContent='Connected to';const ul=document.createElement('ul');kin.forEach(k=>{const li=document.createElement('li');li.textContent=k.name;ul.append(li)});pc.append(h,ul)}
+ panel.hidden=false}
+document.getElementById('close').onclick=()=>select(null);
+const dots=document.getElementById('dots');STAGES.forEach(()=>dots.append(document.createElement('i')));
+function setStage(n){nodes.forEach(o=>{o.wasVis=inStage(o)||(trans<1&&o.wasVis);o.fromX=o.sx;o.fromY=o.sy;o.fromR=o.rr;o.fromLab=o.lab});prevStage=stage;
+ stage=(n+STAGES.length)%STAGES.length;select(null);uz=1;panX=panY=0;document.getElementById('stg').textContent=STAGES[stage];document.getElementById('back').disabled=stage===0;
+ hintEl.textContent=HINTS[stage];[...dots.children].forEach((d,i)=>d.classList.toggle('on',i===stage));
+ document.getElementById('chips').style.visibility=stage===3?'visible':'hidden';hintEl.style.visibility='visible';measureHint();refit();layoutTree();mm=tree()?1:0;
+ nodes.forEach(o=>{if(!(inStage(o)&&!o.wasVis))return;const ks=o.to.map(t=>byId[t]).filter(b=>b&&b.fromX!=null&&(b.wasVis||inStage(b)));
+  if(ks.length){o.fromX=ks.reduce((s,b)=>s+b.fromX,0)/ks.length;o.fromY=ks.reduce((s,b)=>s+b.fromY,0)/ks.length}
+  else{const nb=links.map(L=>L[0]===o?L[1]:L[1]===o?L[0]:null).find(b=>b&&b.fromX!=null);if(nb){o.fromX=nb.fromX;o.fromY=nb.fromY}}
+  if(o.fromX==null){const a=byId.you;o.fromX=a&&a.fromX!=null?a.fromX:W/2;o.fromY=a&&a.fromY!=null?a.fromY:H/2}
+  o.fromR=0});trans=0}
+document.getElementById('back').onclick=()=>{stopTour();setStage(stage-1)};
+/* tour: 9 seconds per stop; any tap stops it */
+let tourT=null,ti=0;const stops=[byId.you,...biz,...bots],tourBtn=document.getElementById('tour');
+function stopTour(){clearInterval(tourT);tourT=null;tourBtn.textContent='Take the tour'}
+tourBtn.onclick=()=>{if(tourT)return stopTour();if(stage!==3)setStage(3);ti=0;const step=()=>{select(stops[ti++%stops.length])};step();tourT=setInterval(step,9000);tourBtn.textContent='Stop tour'};
+document.addEventListener('pointerdown',e=>{if(tourT&&!e.target.closest('#tour'))stopTour()},true);
+/* stats and filters */
+document.getElementById('stats').innerHTML=[[bots.length,'bots'],[DATA.routines.length,'routines running'],[DATA.apps.length,'apps connected']].map(([n,l])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+[['bot','Bots'],['routine','Routines'],['task','Tasks'],['proj','Workspaces'],['team','People'],['app','Apps'],['dash','Dashboards']].forEach(([k,l])=>{const b=document.createElement('button');b.className='chip';b.setAttribute('aria-pressed','true');b.style.setProperty('--c',KIND[k].c);b.innerHTML=`<i></i>${l}`;
+ b.onclick=()=>{on[k]=!on[k];if(k==='bot')on.mgr=on[k];b.setAttribute('aria-pressed',on[k]);if(sel&&!inStage(sel))select(null);refit()};chips.append(b)});
+hintEl.textContent=HINTS[0];size();setStage(0);trans=1;requestAnimationFrame(frame);
+</script></body></html>
